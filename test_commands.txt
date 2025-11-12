@@ -1,0 +1,13 @@
+Ceramic capacitor
+GRM155R71C103KA01D.lbr GRM155R71C103KA01D
+
+Tantalum Capacitor
+2025-06-21_20-53-47_Library.lbr T491C106M025AT7280
+
+Chip Inductor
+2025-06-22_11-52-08_Library.lbr LBR2012T100K
+
+Component
+2025-06-22_12-00-43_Library.lbr AZ34063UMTR-G1
+
+IND_TAIYO_LBR2012_TAY.step a.12345678-90ab-cdef-1234-567890abcdef urn:adsk.wipprod:fs.folder:co.037K-3c4RmelZzecLLuhqA
