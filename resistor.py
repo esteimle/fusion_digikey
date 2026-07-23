@@ -22,7 +22,7 @@ def get_oauth_token():
         TOKEN_URL,
         auth=(cid, cs),
         data={"grant_type": "client_credentials"},
-        timeout=10
+        timeout=30
     )
     resp.raise_for_status()
     return resp.json()["access_token"]
@@ -43,7 +43,7 @@ def extract_part(arg):
 
 
 def fetch_json(url, headers):
-    r = requests.get(url, headers=headers, timeout=10)
+    r = requests.get(url, headers=headers, timeout=30)
     if r.status_code == 404:
         return None, 404
     r.raise_for_status()
@@ -209,13 +209,23 @@ def modify_template(root, autoname, description, attributes):
         if desc is not None:
             desc.text = description
 
-        # 3) Update only the <attribute> elements under
-        #    deviceset/devices/device/technologies/technology
-        tech_attrs = ds.findall("./devices/device/technologies/technology/attribute")
-        for attr in tech_attrs:
-            key = attr.get("name")
-            if key in attributes:
-                attr.set("value", attributes[key])
+        # 3) New format: att_value under deviceset-level att_values (e.g. MANUFACTURER)
+        for av in ds.findall("att_values/att_value"):
+            if av.get("name") in attributes:
+                av.set("value", attributes[av.get("name")])
+
+        # 4) New format: att_value inside device-level att_values and att_sets
+        for av in ds.findall("./devices/device/att_values/att_value"):
+            if av.get("name") in attributes:
+                av.set("value", attributes[av.get("name")])
+        for av in ds.findall("./devices/device/att_sets/att_set/att_value"):
+            if av.get("name") in attributes:
+                av.set("value", attributes[av.get("name")])
+
+        # 5) Old format: technologies/technology/attribute (backward compat)
+        for attr in ds.findall("./devices/device/technologies/technology/attribute"):
+            if attr.get("name") in attributes:
+                attr.set("value", attributes[attr.get("name")])
     # may not need this since we start with an existing template
     # # Rename only the symbol value layer text '>Value' on layer 96 to '>CVALUE'
     # for text in root.findall(".//text"):
@@ -253,14 +263,13 @@ def main():
     auto_name = build_resistor_name(raw_json)
     print(f"Auto Name    : {auto_name}")
 
-    tree, root = load_lbr_template("templates/TEMPLATE_0402_RESISTOR.lbr")
     # -------- dynamically pick template by package size ----------
     pkg = auto_name.split("_", 1)[0]
     template_file = f"templates/TEMPLATE_{pkg}_RESISTOR.lbr"
 
     if not os.path.exists(template_file):
         sys.exit(f"❌ Template not found for package '{pkg}': {template_file}")
-        tree, root = load_lbr_template(template_file)
+    tree, root = load_lbr_template(template_file)
 
     attributes = {
         "RVALUE": rvalue,

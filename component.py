@@ -37,8 +37,8 @@ def extract_part(arg):
     return arg
 
 def fetch_json(url, headers):
-    print("Actual fetch URL:", url)  # <- Add this
-    r = requests.get(url, headers=headers, timeout=10)
+    print("Actual fetch URL:", url)
+    r = requests.get(url, headers=headers, timeout=30, proxies={})
     if r.status_code == 404:
         return None, 404
     r.raise_for_status()
