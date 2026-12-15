@@ -1,0 +1,12 @@
+{
+    "autodeskProduct": "Fusion",
+    "type": "addin",
+    "author": "Eric Steimle",
+    "description": {
+        "": "Import a DigiKey / Ultra Librarian part into the open Fusion electronics library."
+    },
+    "version": "0.1.0",
+    "runOnStartup": true,
+    "supportedOS": "windows",
+    "editEnabled": true
+}

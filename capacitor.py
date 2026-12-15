@@ -153,7 +153,7 @@ def modify_template(root, part_num, description, attrs):
     # Rename only the symbol value layer text '>Value' on layer 96 to '>CVALUE'
     for text in root.findall(".//text"):
         if (
-            text.text == ">Value"
+            (text.text or "").strip().upper() == ">VALUE"
             and text.get("layer") == "96"
         ):
             text.text = ">CVALUE"

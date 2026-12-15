@@ -1,0 +1,8 @@
+
+# FusionDigikey add-in runtime files
+addin/FusionDigikey/jobs/
+addin/FusionDigikey/log.txt
+work/
+__pycache__/
+addin/FusionDigikey/last_import.json
+token.json
