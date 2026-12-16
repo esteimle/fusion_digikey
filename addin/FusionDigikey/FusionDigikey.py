@@ -603,7 +603,16 @@ def verify_stage():
     if missing:
         problems.append("Not in the library after 20 s: %s" % missing)
     else:
-        problems += verify_attributes(doc, ctx["lbr"], names)
+        attr_problems = verify_attributes(doc, ctx["lbr"], names)
+        # Fusion sometimes isn't ready to hand back attributes right after the copy
+        # (InternalValidationError ... RowCount() >= 1): wait and read again, up to ~5 s.
+        if (attr_problems and attr_problems[0].startswith("could not read attributes")
+                and ctx.setdefault("attr_tries", 0) < 10):
+            ctx["attr_tries"] += 1
+            log("attributes not readable yet (try %d), retrying" % ctx["attr_tries"])
+            _later("verify", 0.5)
+            return
+        problems += attr_problems
         problems += verify_reuse(doc, ctx["snapshot"], ctx["lbr"], names,
                                  ctx["reused_packages"], ctx["reused_symbols"])
     ctx["problems"] = problems
@@ -616,21 +625,23 @@ def verify_stage():
         parts += " (new name%s to avoid clashing with existing ones: %s)" % (
             "s" if len(ctx["renamed"]) > 1 else "",
             ", ".join("%s -> %s" % kv for kv in ctx["renamed"].items()))
-    if problems:
-        tell("Imported %s into %s, but the check found problems:\n\n%s\n\n"
-             "Review before saving the library (or close it without saving). "
-             "3D model not attached." % (parts, ctx["library"], "\n".join(problems)))
+    if missing:
+        tell("Import of %s into %s did not land:\n\n%s" % (parts, ctx["library"], "\n".join(problems)))
         return
+    # Check problems no longer block the 3D model: it is still placed, and the
+    # problems are listed in the final message so you can review before saving.
+    warn = ("CHECK BEFORE SAVING:\n%s\n\n" % "\n".join(problems)) if problems else ""
+    ctx["warn"] = warn
     if not ctx["attach3d"]:
-        tell("Imported %s into %s; checks pass." % (parts, ctx["library"]))
+        tell(warn + "Imported %s into %s." % (parts, ctx["library"]))
         return
     skipped = start_attach_3d(ctx, ctx["auto_finish"])
     if skipped == "ALREADY_LINKED":
-        tell("Imported %s into %s; attributes check out.\n"
+        tell(warn + "Imported %s into %s.\n"
              "It uses the library's existing package and 3D model.\n\n"
              "Review the part, then save the library." % (parts, ctx["library"]))
     elif skipped:
-        tell("Imported %s into %s; attributes check out.\n\n"
+        tell(warn + "Imported %s into %s.\n\n"
              "3D model not attached: %s.\n\nReview the part, then save the library."
              % (parts, ctx["library"], skipped))
 
@@ -690,6 +701,7 @@ def start_attach_3d(summary, auto_finish=False):
         "library": summary["library"],
         "auto_finish": auto_finish,
         "tries": 0,
+        "warn": summary.get("warn", ""),
     }
     cmd = 'Electron.Create3DPackage "%s"' % _attach["lbr"]
     log("text command: %s" % cmd)
@@ -738,7 +750,7 @@ def place_step():
     _app.activeViewport.fit()
 
     if not aligned:
-        tell(
+        tell(a["warn"] +
             "The STEP model is NOT centred on the footprint:\n"
             "offset x %.3f mm, y %.3f mm, bottom at z %.3f mm.\n\n"
             "Move it into place by hand, check pin 1, then click Finish and Save." % (dx, dy, zmin))
@@ -746,7 +758,7 @@ def place_step():
     if a["auto_finish"]:
         _ui.commandDefinitions.itemById("Package3DStop").execute()
         return
-    tell(
+    tell(a["warn"] +
         "3D model placed on the footprint (offset %.3f / %.3f mm, body %s).\n\n"
         "Check pin 1 lines up, then click Finish and choose Save.\n"
         "Back in the library, review the part and save the library." % (dx, dy, size))
