@@ -248,6 +248,12 @@ def run_repo_script(kind, lbr, pn):
     )
     out = p.stdout.decode("utf-8", "replace") + p.stderr.decode("utf-8", "replace")
     log("%s exit %d:\n%s" % (script, p.returncode, out.strip()))
+    # DigiKey lists some parts without the maker's dashes (Molex 504050-1291 is
+    # 5040501291): if not found, try once more with only letters and digits.
+    plain = re.sub(r"[^A-Za-z0-9]", "", pn or "")
+    if p.returncode != 0 and "Part not found" in out and plain and plain != pn:
+        log("not found as %r, retrying as %r" % (pn, plain))
+        return run_repo_script(kind, lbr, plain)
     if p.returncode != 0:
         raise RuntimeError("%s failed:\n%s" % (script, out.strip()))
     m = re.search(r"^Saved:\s*(.+?)\s*$", out, re.M)
@@ -302,6 +308,75 @@ def drop_density_variants(lbr):
             pkgs.remove(p)
     tree.write(lbr, encoding="utf-8", xml_declaration=True)
     return sorted(drop)
+
+
+def trim_family_library(lbr, pn):
+    """Manufacturer 'family' libraries (e.g. Wurth WE-SPXO: 18 device sets, one
+    technology per order code) hold many parts. Keep only the device set / device /
+    technology that carries this part number, plus the packages, symbols and 3D
+    packages it uses. Raises if the part is not in the library.
+
+    Returns None for a single-part library (left untouched), else a short note."""
+    tree = ET.parse(lbr)
+    root = tree.getroot()
+    dsets = list(root.iter("deviceset"))
+    if len(dsets) <= 1:
+        return None
+    key = _norm(pn)
+    hits = []
+    for ds in dsets:
+        for dev in ds.iter("device"):
+            for tech in dev.iter("technology"):
+                text = " ".join([ds.get("name") or "", dev.get("name") or "",
+                                 tech.get("name") or ""] +
+                                [a.get("value") or "" for a in tech.iter("attribute")])
+                if _pn_in(key, _norm(text)):
+                    hits.append((ds, dev, tech))
+    if not hits:
+        raise RuntimeError(
+            "The downloaded library has %d different parts (%s ...) and %s is NOT one of them.\n\n"
+            "Nothing was imported. This download can't make the part: get a library that "
+            "contains %s (e.g. Ultra Librarian or SnapEDA on its DigiKey page)."
+            % (len(dsets), ", ".join(d.get("name") for d in dsets[:3]), pn, pn))
+    keep_ds = {id(h[0]) for h in hits}
+    if len(keep_ds) > 1:
+        raise RuntimeError("%s matches %d different parts in the downloaded library; "
+                           "nothing was imported." % (pn, len(keep_ds)))
+    ds, _, _ = hits[0]
+    keep_dev = {id(h[1]) for h in hits}
+    keep_tech = {id(h[2]) for h in hits}
+    for parent in root.iter("devicesets"):
+        for d in list(parent):
+            if d is not ds:
+                parent.remove(d)
+    for devs in ds.iter("devices"):
+        for d in list(devs):
+            if id(d) not in keep_dev:
+                devs.remove(d)
+    for techs in ds.iter("technologies"):
+        for t in list(techs):
+            if id(t) not in keep_tech:
+                techs.remove(t)
+    used_pkgs = {d.get("package") for d in ds.iter("device")}
+    used_syms = {g.get("symbol") for g in ds.iter("gate")}
+    used_p3d = {pi.get("package3d_urn") or pi.get("package3d") for pi in ds.iter("package3dinstance")}
+    for parent in root.iter("packages"):
+        for x in list(parent):
+            if x.get("name") not in used_pkgs:
+                parent.remove(x)
+    for parent in root.iter("symbols"):
+        for x in list(parent):
+            if x.get("name") not in used_syms:
+                parent.remove(x)
+    for parent in root.iter("packages3d"):
+        for x in list(parent):
+            # keep a 3D package only if the device links it or it is for a kept package
+            pkgs_of = {pi.get("package") for pi in x.iter("packageinstance")}
+            if not (pkgs_of & used_pkgs or x.get("urn") in used_p3d or x.get("name") in used_p3d):
+                parent.remove(x)
+    tree.write(lbr, encoding="utf-8", xml_declaration=True)
+    return "kept %s / %s from a %d-part library" % (
+        ds.get("name"), hits[0][2].get("name") or hits[0][1].get("name"), len(dsets))
 
 
 def check_download_is_pn(lbr, sources, pn):
@@ -471,6 +546,9 @@ def import_part(source, pn=None, allow_real=True, kind="Component", allow_new_pa
     if takes_lbr:
         lbr, steps, folder = unpack(source)
         if pn:
+            trimmed = trim_family_library(lbr, pn)
+            if trimmed:
+                log("family library: %s" % trimmed)
             check_download_is_pn(lbr, source if isinstance(source, list) else [source], pn)
             dropped = drop_density_variants(lbr)
             if dropped:
